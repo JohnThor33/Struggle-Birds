@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Struggle Bird</title>
+    <style>
+    /* Reset */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body, html {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background-color: #333;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        overflow: hidden; /* No S */
+        touch-action: none; /* Anti Z n S */
+        position: fixed; /* No scroll*/
+    }
+
+    #game-container {
+        position: relative;
+        width: 100vw;
+        /* vh*/
+        height: calc(var(--vh, 1vh) * 100);
+        max-width: 400px; /* Batas maksimal lebar*/
+        max-height: 600px;
+        margin: 0 auto; /* Posisi ke tengah jika di PC */
+        box-shadow: 0 0 20px rgba(0,0,0,0.8);
+        background: #87CEEB;
+        display: flex;
+    }
+
+    /* fullscreen */
+    @media screen and (max-width: 480px) {
+        #game-container {
+            max-height: none;
+            max-width: none;
+            width: 100vw;
+            /* dvh = dynamic viewport height, browser bar Android */
+            height: 100dvh;
+            height: calc(var(--vh, 1vh) * 100); /* Fallback untuk browser lama */
+        }
+    }
+
+    canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+    }
+
+    #ui-layer {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        background: rgba(0,0,0,0.6);
+        color: white;
+        text-align: center;
+    }
+
+    .hidden { display: none !important; }
+    h1 { margin-bottom: 10px; text-shadow: 2px 2px 0 #000; font-size: 28px;}
+    
+    button {
+        padding: 12px 20px;
+        margin: 8px;
+        font-size: 16px;
+        font-weight: bold;
+        cursor: pointer;
+        background-color: #f1c40f;
+        border: 2px solid #fff;
+        border-radius: 8px;
+        box-shadow: 0 4px 0 #d35400;
+        color: #333;
+    }
+
+    button:active { box-shadow: 0 0 0 #d35400; transform: translateY(4px); }
+    .color-btn { width: 120px; }
+    #blue-btn { background-color: #87CEFA; color: #000; }
+    #pink-btn { background-color: #FFB6C1; color: #000; }
+
+    /* --- PORTRAIT --- */
+    #landscape-warning {
+        display: none;
+        position: fixed;
+        top: 0; left: 0; width: 100%; height: 100%;
+        background-color: #2c3e50;
+        color: white;
+        z-index: 9999;
+        text-align: center;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+    }
+
+    /* Deteksi Landscape */
+    @media screen and (orientation: landscape) and (max-height: 500px) {
+        #game-container { display: none; } /* Hide game */
+        #landscape-warning { display: flex; } /* Show Warning */
+    }
+</style>
+</head>
+<body>
+
+<!-- Peringatan -->
+<div id="landscape-warning">
+    <h1 style="font-size: 40px;">📱🔄</h1>
+    <h2>HP jangan mode rebahan ya :)</h2>
+    <p>Game ini hanya bisa dimainkan di posisi berdiri (Portrait).</p>
+</div>
+
+<div id="game-container">
+    <canvas id="gameCanvas" width="400" height="600"></canvas>
+    
+    <!-- UI Layer -->
+    <div id="ui-layer">
+        <div id="menu-screen">
+            <h1>Struggle Bird</h1>
+            <p>Skor Terbaik: <span id="best-score-display">0</span></p>
+            <button onclick="showColorSelect('solo')">One</button>
+            <button onclick="showColorSelect('multi')">Two (Co-op)</button>
+        </div>
+
+        <div id="color-screen" class="hidden">
+            <h1>Pilih Warna P1</h1>
+            <p>P1: Spasi | P2: Panah Atas</p>
+            <button id="blue-btn" class="color-btn" onclick="startGame('blue')">Biru Langit</button>
+            <button id="pink-btn" class="color-btn" onclick="startGame('pink')">Pink Sakura</button>
+        </div>
+
+        <div id="game-over-screen" class="hidden">
+            <h1 style="color: #e74c3c;">GAME OVER</h1>
+            <h2>Skor: <span id="final-score">0</span></h2>
+            <p>Skor Terbaik: <span id="final-best">0</span></p>
+            <button onclick="retryGame()">Coba Lagi (Retry)</button>
+            <button onclick="exitGame()">Keluar (Exit)</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ============================================================
+    // FIX FULLSCREEN MOBILE
+    // Fix 100vh
+    // 
+    // ============================================================
+    function setViewportHeight() {
+        const vh = window.innerHeight * 0.01;
+        document.documentElement.style.setProperty('--vh', `${vh}px`);
+    }
+
+    function resizeCanvas() {
+        const container = document.getElementById('game-container');
+        const w = container.clientWidth;
+        const h = container.clientHeight;
+        if (canvas.width !== w || canvas.height !== h) {
+            canvas.width  = w;
+            canvas.height = h;
+        }
+    }
+
+    // Panggil saat load
+    window.addEventListener('resize', function() {
+        setViewportHeight();
+        resizeCanvas();
+    });
+    window.addEventListener('orientationchange', function() {
+        setTimeout(function() { setViewportHeight(); resizeCanvas(); }, 200);
+    });
+    setViewportHeight();
+    // (resizeCanvas() dipanggil setelah canvas didefinisikan di bawah)
+    // ============================================================
+    // --- MSC ---
+    // Link
+    const musicUrls = [
+        "https://raw.githubusercontent.com/GANTI_DENGAN_LINK_MUSIK_1_ANDA.mp3",
+        "https://raw.githubusercontent.com/GANTI_DENGAN_LINK_MUSIK_2_ANDA.mp3",
+        "https://raw.githubusercontent.com/GANTI_DENGAN_LINK_MUSIK_3_ANDA.mp3"
+    ];
+    
+    const audioElements = musicUrls.map(url => {
+        let audio = new Audio(url);
+        audio.loop = true;
+        return audio;
+    });
+
+    // --- SETUP KANVAS ---
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    
+    // fullscreen mobile
+    resizeCanvas();
+    
+    // UI Elements
+    const uiLayer = document.getElementById("ui-layer");
+    const menuScreen = document.getElementById("menu-screen");
+    const colorScreen = document.getElementById("color-screen");
+    const gameOverScreen = document.getElementById("game-over-screen");
+    const bestScoreDisplay = document.getElementById("best-score-display");
+    
+    // Variabel Game
+    let frames = 0;
+    let score = 0;
+    let bestScore = localStorage.getItem("flappyBestScore") || 0;
+    bestScoreDisplay.innerText = bestScore;
+    let gameMode = 'solo';
+    let gameState = 'menu'; // menu, playing, gameover
+    let currentPhase = 0; // 0: Siang, 1: Sore, 2: Malam
+    let pipes = [];
+    let birds = [];
+
+    // --- OBJEK BURUNG ---
+    class Bird {
+        constructor(x, y, color, controls) {
+            this.x = x;
+            this.y = y;
+            this.radius = 15;
+            this.velocity = 0;
+            this.gravity = 0.5;
+            this.jumpForce = -8;
+            this.color = color;
+            this.controls = controls;
+            this.isDead = false;
+        }
+
+        draw() {
+            if (this.isDead) return;
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            // Rotasi berdasarkan kecepatan
+            let rotation = Math.min(Math.PI / 4, Math.max(-Math.PI / 4, (this.velocity * 0.1)));
+            ctx.rotate(rotation);
+
+            // Badan
+            ctx.beginPath();
+            ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+            ctx.fillStyle = this.color === 'blue' ? '#87CEFA' : '#FFB6C1';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#000';
+            ctx.stroke();
+
+            // Mata
+            ctx.beginPath();
+            ctx.arc(6, -5, 5, 0, Math.PI * 2);
+            ctx.fillStyle = 'white';
+            ctx.fill();
+            ctx.stroke();
+            
+            // Pupil
+            ctx.beginPath();
+            ctx.arc(8, -5, 2, 0, Math.PI * 2);
+            ctx.fillStyle = 'black';
+            ctx.fill();
+
+            // Paruh
+            ctx.beginPath();
+            ctx.moveTo(10, 2);
+            ctx.lineTo(22, 5);
+            ctx.lineTo(10, 8);
+            ctx.fillStyle = 'orange';
+            ctx.fill();
+            ctx.stroke();
+
+            // Sayap
+            ctx.beginPath();
+            ctx.ellipse(-5, 2, 8, 5, 0, 0, Math.PI * 2);
+            ctx.fillStyle = 'white';
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        update() {
+            if (this.isDead) return;
+            this.velocity += this.gravity;
+            this.y += this.velocity;
+
+            // Tabrak Lantai / Atap
+            if (this.y + this.radius >= canvas.height || this.y - this.radius <= 0) {
+                this.isDead = true;
+            }
+        }
+
+        jump() {
+            if (!this.isDead) {
+                this.velocity = this.jumpForce;
+            }
+        }
+    }
+
+    // --- OBJEK RINTANGAN (PIPA) ---
+    class Pipe {
+        constructor() {
+            this.x = canvas.width;
+            this.width = 60;
+            this.gap = 150; // Jarak lubang
+            this.topHeight = Math.random() * (canvas.height - this.gap - 100) + 50;
+            this.bottomY = this.topHeight + this.gap;
+            this.passed = false;
+        }
+
+        draw() {
+            // Warna pipa (hijau klasik)
+            ctx.fillStyle = '#2ecc71';
+            ctx.strokeStyle = '#27ae60';
+            ctx.lineWidth = 4;
+
+            // Pipa Atas
+            ctx.fillRect(this.x, 0, this.width, this.topHeight);
+            ctx.strokeRect(this.x, 0, this.width, this.topHeight);
+            
+            // Pipa Bawah
+            ctx.fillRect(this.x, this.bottomY, this.width, canvas.height - this.bottomY);
+            ctx.strokeRect(this.x, this.bottomY, this.width, canvas.height - this.bottomY);
+        }
+
+        update() {
+            this.x -= 3; // Kecepatan pipa
+        }
+    }
+
+    // --- LOGIKA BACKGROUND & FASE ---
+    function drawBackground() {
+        let grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        
+        if (score < 30) {
+            // Fase 1: Siang (Biru)
+            if (currentPhase !== 0) changeMusic(0);
+            grad.addColorStop(0, '#87CEEB');
+            grad.addColorStop(1, '#E0F6FF');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        } else if (score < 60) {
+            // Fase 2: Sore/Sunset
+            if (currentPhase !== 1) changeMusic(1);
+            grad.addColorStop(0, '#FF7E5F');
+            grad.addColorStop(0.5, '#FEB47B');
+            grad.addColorStop(1, '#FFE3B3');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Gambar Matahari Terbenam
+            ctx.beginPath();
+            ctx.arc(canvas.width/2, canvas.height - 100, 60, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 204, 0, 0.8)';
+            ctx.fill();
+        } else {
+            // Fase 3: Malam Hari
+            if (currentPhase !== 2) changeMusic(2);
+            grad.addColorStop(0, '#0B0C10');
+            grad.addColorStop(1, '#1F2833');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Bintang-bintang
+            ctx.fillStyle = 'white';
+            for(let i=0; i<30; i++) {
+                // Posisi statis palsu berdasarkan index agar tidak berkedip tiap frame
+                let starX = (i * 37) % canvas.width;
+                let starY = (i * 53) % (canvas.height - 200);
+                ctx.fillRect(starX, starY, 2, 2);
+            }
+
+            // Bulan
+            ctx.beginPath();
+            ctx.arc(320, 100, 30, 0, Math.PI * 2);
+            ctx.fillStyle = '#f1c40f';
+            ctx.fill();
+            // Efek sabit
+            ctx.beginPath();
+            ctx.arc(310, 95, 30, 0, Math.PI * 2);
+            ctx.fillStyle = '#0B0C10';
+            ctx.fill();
+        }
+    }
+
+    function changeMusic(phaseIndex) {
+        audioElements.forEach(audio => audio.pause()); // Hentikan semua musik
+        currentPhase = phaseIndex;
+        // blok try-catch
+        try {
+            audioElements[currentPhase].currentTime = 0;
+            audioElements[currentPhase].play().catch(e => console.log("Wait MSC"));
+        } catch(e) {}
+    }
+
+    // --- KONTROL GAME ---
+    window.addEventListener('keydown', function(e) {
+        if (gameState !== 'playing') return;
+        
+        // P1 (Biru/Pink)
+        if (e.code === 'Space') {
+            birds[0].jump();
+        }
+        // P2 (Warna sebaliknya)
+        if (e.code === 'ArrowUp' && gameMode === 'multi' && birds[1]) {
+            birds[1].jump();
+        }
+    });
+
+    // Kontrol Layar Sentuh untuk HP (P1)
+    canvas.addEventListener('touchstart', function(e) {
+        e.preventDefault(); // Mencegah zoom & scroll bawaan browser Android
+        if (gameState === 'playing') {
+            birds[0].jump();
+        }
+    }, {passive: false});
+
+    // Kontrol Keyboard (PC/Laptop)
+    window.addEventListener('keydown', function(e) {
+        if (gameState !== 'playing') return;
+        
+        // P1
+        if (e.code === 'Space') {
+            e.preventDefault();
+            birds[0].jump();
+        }
+        // P2 (Multiplayer)
+        if (e.code === 'ArrowUp' && gameMode === 'multi' && birds[1]) {
+            e.preventDefault();
+            birds[1].jump();
+        }
+    });
+
+    // --- FUNGSI MENU & UI ---
+    function showColorSelect(mode) {
+        gameMode = mode;
+        menuScreen.classList.add('hidden');
+        colorScreen.classList.remove('hidden');
+    }
+
+    function startGame(colorP1) {
+        colorScreen.classList.add('hidden');
+        uiLayer.classList.add('hidden');
+        
+        score = 0;
+        frames = 0;
+        pipes = [];
+        birds = [];
+        currentPhase = -1; // Reset fase for msc
+
+        // Inisialisasi Burung
+        birds.push(new Bird(Math.round(canvas.width * 0.25), Math.round(canvas.height * 0.5), colorP1, 'Space'));
+        
+        if (gameMode === 'multi') {
+            let colorP2 = colorP1 === 'blue' ? 'pink' : 'blue';
+            birds.push(new Bird(Math.round(canvas.width * 0.20), Math.round(canvas.height * 0.5), colorP2, 'ArrowUp'));
+        }
+
+        gameState = 'playing';
+        gameLoop();
+    }
+
+    function gameOver() {
+        gameState = 'gameover';
+        uiLayer.classList.remove('hidden');
+        gameOverScreen.classList.remove('hidden');
+        
+        // Stp msc
+        audioElements.forEach(audio => audio.pause());
+
+        document.getElementById('final-score').innerText = score;
+        if (score > bestScore) {
+            bestScore = score;
+            localStorage.setItem("flappyBestScore", bestScore);
+        }
+        document.getElementById('final-best').innerText = bestScore;
+    }
+
+    function retryGame() {
+        gameOverScreen.classList.add('hidden');
+        // Restart dengan warna terakhir
+        startGame(birds[0].color);
+    }
+
+    function exitGame() {
+        gameOverScreen.classList.add('hidden');
+        uiLayer.classList.remove('hidden');
+        menuScreen.classList.remove('hidden');
+        bestScoreDisplay.innerText = bestScore;
+        gameState = 'menu';
+        ctx.clearRect(0, 0, canvas.width, canvas.height); // Bersihkan layar
+    }
+
+    // --- GAME LOOP UTAMA ---
+    function checkCollision(bird, pipe) {
+        if (bird.isDead) return false;
+        
+        let birdLeft = bird.x - bird.radius;
+        let birdRight = bird.x + bird.radius;
+        let birdTop = bird.y - bird.radius;
+        let birdBottom = bird.y + bird.radius;
+
+        let pipeLeft = pipe.x;
+        let pipeRight = pipe.x + pipe.width;
+
+        // Cek tabrakan sumbu X
+        if (birdRight > pipeLeft && birdLeft < pipeRight) {
+            // Cek tabrakan sumbu Y (Atas atau Bawah)
+            if (birdTop < pipe.topHeight || birdBottom > pipe.bottomY) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function gameLoop() {
+        if (gameState !== 'playing') return;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // Gambar Background
+        drawBackground();
+
+        // Tambah Pipa Baru setiap 100 frame
+        if (frames % 100 === 0) {
+            pipes.push(new Pipe());
+        }
+
+        // Update & Gambar Pipa
+        for (let i = 0; i < pipes.length; i++) {
+            let p = pipes[i];
+            p.update();
+            p.draw();
+
+            // Hitung Skor
+            if (!p.passed && p.x + p.width < birds[0].x) {
+                score++;
+                p.passed = true;
+            }
+
+            // Cek Tabrakan untuk setiap burung
+            birds.forEach(bird => {
+                if (checkCollision(bird, p)) {
+                    bird.isDead = true;
+                }
+            });
+
+            // Hapus pipa yang sudah lewat layar
+            if (p.x + p.width < 0) {
+                pipes.shift();
+                i--;
+            }
+        }
+
+        // Update & Gambar Burung
+        let allDead = true;
+        birds.forEach(bird => {
+            bird.update();
+            bird.draw();
+            if (!bird.isDead) allDead = false;
+        });
+
+        // Teks Skor Real-time
+        ctx.fillStyle = 'white';
+        ctx.strokeStyle = 'black';
+        ctx.lineWidth = 4;
+        ctx.font = '40px Arial';
+        ctx.strokeText(score, canvas.width / 2 - 10, 50);
+        ctx.fillText(score, canvas.width / 2 - 10, 50);
+
+        if (allDead) {
+            gameOver();
+            return; // Hentikan loop
+        }
+
+        frames++;
+        requestAnimationFrame(gameLoop);
+    }
+</script>
+</body>
+</html>
